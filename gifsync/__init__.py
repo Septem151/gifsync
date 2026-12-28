@@ -20,6 +20,7 @@ from flask import (
 )
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_talisman import Talisman
+from oauthlib.oauth2 import InvalidGrantError
 from requests_oauthlib import OAuth2Session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -102,7 +103,14 @@ def index():
 def api_curr_song():
     if not current_user.is_authenticated:
         abort(HTTPStatus.FORBIDDEN)
-    current_user.update_curr_song()
+    try:
+        current_user.update_curr_song()
+    except InvalidGrantError:
+        logout_user()
+        return (
+            jsonify({"reauth": True, "login_url": url_for("login")}),
+            HTTPStatus.UNAUTHORIZED,
+        )
     return jsonify(current_user.curr_song)
 
 
@@ -295,7 +303,14 @@ def callback():
     expiration_time = datetime.utcnow() + timedelta(seconds=expires_in)
     refresh_token = token["refresh_token"]
     user = SpotifyUser(access_token, expiration_time, refresh_token)
-    if not SpotifyUser.query.filter(SpotifyUser.id == user.get_id()).first():
+    existing_user = SpotifyUser.query.filter(SpotifyUser.id == user.get_id()).first()
+    if existing_user:
+        existing_user.access_token = access_token
+        existing_user.expiration_time = expiration_time
+        existing_user.refresh_token = refresh_token
+        db.session.commit()
+        user = existing_user
+    else:
         db.session.add(user)
         # Insert hat kid image into user's collection by default
         with open(

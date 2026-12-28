@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timedelta
 
 import requests
+from oauthlib.oauth2 import InvalidGrantError
 from requests_oauthlib import OAuth2Session
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -90,7 +91,11 @@ class SpotifyUser(db.Model):  # type: ignore[name-defined]
         refresh_token = {"refresh_token": self.refresh_token}
         extra = {"client_id": client_id, "client_secret": client_secret}
         spotify_oauth = OAuth2Session(client_id, token=refresh_token)
-        token = spotify_oauth.refresh_token(REFRESH_URL, **extra)
+        try:
+            token = spotify_oauth.refresh_token(REFRESH_URL, **extra)
+        except InvalidGrantError:
+            db.session.rollback()
+            raise
         self.access_token = token["access_token"]
         expires_in = float(token["expires_in"])
         self.expiration_time = datetime.utcnow() + timedelta(seconds=expires_in)

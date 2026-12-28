@@ -118,7 +118,18 @@
     $.ajax({
       method: "GET",
       url: base_song_url,
-    }).done(updateSong);
+    })
+      .done(updateSong)
+      .fail(function (xhr) {
+        let error = xhr.responseJSON;
+        if (xhr.status === 401 && error && error["reauth"]) {
+          let next = window.location.pathname + window.location.search;
+          window.location.href =
+            error["login_url"] + "?next=" + encodeURIComponent(next);
+          return;
+        }
+        setTimeout(updateLoop, default_timeout);
+      });
   }
 
   function updateSong(data) {
